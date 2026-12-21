@@ -30,11 +30,23 @@ from app.schemas.log_event import (
     LogEventListResponse,
     LogEventResponse,
 )
+from app.schemas.regression_test import (
+    GeneratedRegressionTestsPayload,
+    GeneratedTestCase,
+    RegressionTestGenerateRequest,
+    RegressionTestGenerateResponse,
+    RegressionTestListResponse,
+    RegressionTestResponse,
+    RegressionTestStatusUpdateRequest,
+    SUPPORTED_LANGUAGE_FRAMEWORKS,
+)
 
 __all__ = [
     "BatchFieldError",
     "BatchItemError",
     "BatchLogIngestResponse",
+    "GeneratedRegressionTestsPayload",
+    "GeneratedTestCase",
     "GitHubFileResponse",
     "GitHubRepositoryConnectRequest",
     "GitHubRepositoryResponse",
@@ -54,4 +66,10 @@ __all__ = [
     "LogEventCreate",
     "LogEventListResponse",
     "LogEventResponse",
+    "RegressionTestGenerateRequest",
+    "RegressionTestGenerateResponse",
+    "RegressionTestListResponse",
+    "RegressionTestResponse",
+    "RegressionTestStatusUpdateRequest",
+    "SUPPORTED_LANGUAGE_FRAMEWORKS",
 ]

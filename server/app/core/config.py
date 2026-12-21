@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     source_context_max_files: int = 5
     source_context_max_chars: int = 12_000
 
+    # Regression test generation limits
+    regression_test_max_cases: int = 5
+    regression_test_max_code_chars: int = 8_000
+    regression_test_max_total_chars: int = 32_000
+    regression_test_max_context_chars: int = 24_000
+
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
         env_file_encoding="utf-8",
@@ -69,7 +75,11 @@ class Settings(BaseSettings):
             raise ValueError("Request timeout seconds must be > 0.")
         return value
 
-    @field_validator("investigation_max_logs", "source_context_max_files")
+    @field_validator(
+        "investigation_max_logs",
+        "source_context_max_files",
+        "regression_test_max_cases",
+    )
     @classmethod
     def validate_positive_count(cls, value: int) -> int:
         """Ensure count limits are at least 1."""
@@ -77,12 +87,25 @@ class Settings(BaseSettings):
             raise ValueError("Configured count limit must be >= 1.")
         return value
 
-    @field_validator("investigation_max_context_chars", "source_context_max_chars")
+    @field_validator(
+        "investigation_max_context_chars",
+        "source_context_max_chars",
+        "regression_test_max_total_chars",
+        "regression_test_max_context_chars",
+    )
     @classmethod
     def validate_max_context_chars(cls, value: int) -> int:
         """Ensure context size limits are reasonable."""
         if value < 500:
             raise ValueError("Context character limit must be >= 500.")
+        return value
+
+    @field_validator("regression_test_max_code_chars")
+    @classmethod
+    def validate_max_code_chars(cls, value: int) -> int:
+        """Ensure generated code length limit is reasonable."""
+        if value < 200:
+            raise ValueError("REGRESSION_TEST_MAX_CODE_CHARS must be >= 200.")
         return value
 
     @field_validator("github_max_file_bytes")

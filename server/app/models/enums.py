@@ -27,3 +27,20 @@ class IncidentSeverity(str, Enum):
     MEDIUM = "MEDIUM"
     HIGH = "HIGH"
     CRITICAL = "CRITICAL"
+
+
+class RegressionTestType(str, Enum):
+    """Category of a generated regression test case."""
+
+    REGRESSION = "regression"
+    EDGE_CASE = "edge_case"
+    ERROR_HANDLING = "error_handling"
+    BOUNDARY = "boundary"
+
+
+class RegressionTestStatus(str, Enum):
+    """Human review lifecycle status of a generated regression test."""
+
+    GENERATED = "GENERATED"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
