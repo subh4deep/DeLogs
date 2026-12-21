@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.models.incident import Incident
@@ -44,6 +44,8 @@ class RegressionTestContext:
     allowed_log_evidence_ids: set[uuid.UUID]
     allowed_source_paths: set[str]
     truncated: bool
+    source_excerpts_by_path: dict[str, str] = field(default_factory=dict)
+    source_excerpts_truncated: bool = False
 
 
 class RegressionTestContextService:
@@ -69,7 +71,9 @@ class RegressionTestContextService:
             )
 
         allowed_source_paths: set[str] = set()
+        source_excerpts_by_path: dict[str, str] = {}
         sanitized_source_evidence: list[dict[str, Any]] = []
+        source_excerpts_truncated = False
         for item in raw_source_evidence:
             if not isinstance(item, dict):
                 continue
@@ -78,14 +82,23 @@ class RegressionTestContextService:
             if not isinstance(file_path, str) or not file_path.strip():
                 continue
             cleaned_path = file_path.strip()
+            raw_excerpt_text = str(excerpt or "")
+            if "[truncated]" in raw_excerpt_text.lower():
+                source_excerpts_truncated = True
             allowed_source_paths.add(cleaned_path)
+            if cleaned_path in source_excerpts_by_path:
+                source_excerpts_by_path[cleaned_path] = (
+                    f"{source_excerpts_by_path[cleaned_path]}\n{raw_excerpt_text}"
+                )
+            else:
+                source_excerpts_by_path[cleaned_path] = raw_excerpt_text
             sanitized_source_evidence.append(
                 {
                     "file_path": cleaned_path,
                     "start_line": item.get("start_line"),
                     "end_line": item.get("end_line"),
                     "explanation": _sanitize_text(str(item.get("explanation", ""))),
-                    "relevant_excerpt": _sanitize_text(str(excerpt or "")),
+                    "relevant_excerpt": _sanitize_text(raw_excerpt_text),
                 }
             )
 
@@ -184,6 +197,7 @@ class RegressionTestContextService:
         if len(rendered) > max_context_chars:
             # Trim source excerpts conservatively while keeping validated paths intact.
             payload["context_truncated"] = True
+            source_excerpts_truncated = True
             for src_item in payload["validated_source_evidence"]:
                 excerpt = src_item.get("relevant_excerpt", "")
                 if isinstance(excerpt, str) and len(excerpt) > 400:
@@ -199,4 +213,6 @@ class RegressionTestContextService:
             allowed_log_evidence_ids=allowed_log_ids,
             allowed_source_paths=allowed_source_paths,
             truncated=bool(payload["context_truncated"]),
+            source_excerpts_by_path=source_excerpts_by_path,
+            source_excerpts_truncated=source_excerpts_truncated,
         )

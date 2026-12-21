@@ -9,8 +9,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models.enums import IncidentSeverity, IncidentStatus, RegressionTestStatus
-from app.models.incident import Incident
 from app.models.investigation import Investigation
 from app.models.project import Project
 from app.models.regression_test import RegressionTest
@@ -20,6 +18,10 @@ from app.services.regression_test_context_service import (
     TEST_DATA_FENCE_OPEN,
 )
 from app.services.regression_test_service import TEST_GENERATION_SYSTEM_PROMPT
+from app.services.regression_test_validator import (
+    RegressionTestValidationError,
+    RegressionTestValidator,
+)
 
 
 class CapturingLLM(LLMProvider):
@@ -116,24 +118,58 @@ def _seed_incident_and_investigation(
     return incident_id, str(investigation.id), log_id
 
 
+_VALID_PYTEST_CODE = (
+    "import pytest\n"
+    "def test_charge_order_releases_connection():\n"
+    "    session = FakeSession()\n"
+    "    with pytest.raises(RuntimeError, match='pool exhausted'):\n"
+    "        charge_order(session, 100)\n"
+    "    assert session.closed is True\n"
+)
+
+_VALID_JS_JEST_CODE = (
+    "test('chargeOrder releases connection on failure', async () => {\n"
+    "  const session = createFakeSession();\n"
+    "  await expect(chargeOrder(session, 100)).rejects.toThrow('pool exhausted');\n"
+    "  expect(session.closed).toBe(true);\n"
+    "});\n"
+)
+
+_VALID_TS_JEST_CODE = (
+    "it('rejects zero amount boundary', () => {\n"
+    "  const result: { status: string } = chargeOrder(0);\n"
+    "  expect(result.status).toBe('invalid_amount');\n"
+    "});\n"
+)
+
+
+def _default_code_for(language: str) -> str:
+    if language == "python":
+        return _VALID_PYTEST_CODE
+    if language == "javascript":
+        return _VALID_JS_JEST_CODE
+    return _VALID_TS_JEST_CODE
+
+
 def _make_test_case(
     *,
     title: str = "Releases DB connection on error",
     language: str = "python",
     framework: str = "pytest",
     target_file: str = "server/app/services/billing.py",
+    target_function: str | None = "charge_order",
     log_id: str | None = None,
     test_type: str = "regression",
-    test_code: str = "def test_charge_order_releases_connection():\n    assert True\n",
+    test_code: str | None = None,
 ) -> dict[str, Any]:
     return {
         "title": title,
         "description": "Ensures DB connection is released when charge_order raises.",
         "language": language,
         "framework": framework,
-        "test_code": test_code,
+        "test_code": test_code if test_code is not None else _default_code_for(language),
         "target_file": target_file,
-        "target_function": "charge_order",
+        "target_function": target_function,
         "test_type": test_type,
         "expected_behavior": "Session is closed even when an exception occurs.",
         "rationale": "Prevents pool exhaustion recurrence.",
@@ -172,7 +208,11 @@ def test_generate_multiple_regression_tests_persisted_and_secret_safe(
                     title="Handles zero amount boundary",
                     log_id=log_id,
                     test_type="boundary",
-                    test_code="def test_charge_order_zero():\n    assert True\n",
+                    test_code=(
+                        "def test_charge_order_zero():\n"
+                        "    result = charge_order(0)\n"
+                        "    assert result['status'] == 'rejected'\n"
+                    ),
                 ),
             ]
         }
@@ -205,6 +245,8 @@ def test_generate_multiple_regression_tests_persisted_and_secret_safe(
     assert prompt.count(TEST_DATA_FENCE_OPEN) == 1
     assert prompt.count(TEST_DATA_FENCE_CLOSE) == 1
     assert "untrusted data" in TEST_GENERATION_SYSTEM_PROMPT.lower()
+    assert "assert True" in TEST_GENERATION_SYSTEM_PROMPT
+    assert "root_cause" in TEST_GENERATION_SYSTEM_PROMPT
 
     # Verify persisted in PostgreSQL.
     count = db_session.execute(
@@ -385,8 +427,17 @@ def test_validation_rejects_bad_llm_outputs_without_persisting(
         {"test_cases": [_make_test_case(log_id=str(uuid.uuid4()))]},
         # Fabricated source file path
         {"test_cases": [_make_test_case(target_file="server/app/fake.py", log_id=log_id)]},
+        # Fabricated target_function
+        {"test_cases": [_make_test_case(target_function="does_not_exist_fn", log_id=log_id)]},
         # Excessively long test code
-        {"test_cases": [_make_test_case(test_code="x = 1\n" * 2000, log_id=log_id)]},
+        {
+            "test_cases": [
+                _make_test_case(
+                    test_code="def test_big():\n    x = 1\n" + ("    x += 1\n" * 1000) + "    assert x > 0\n",
+                    log_id=log_id,
+                )
+            ]
+        },
         # Exceeds max_test_cases requested (2)
         {
             "test_cases": [
@@ -399,7 +450,7 @@ def test_validation_rejects_bad_llm_outputs_without_persisting(
         {
             "test_cases": [
                 _make_test_case(
-                    test_code='API_KEY = "gsk_1234567890abcdefghijklmnop"\n',
+                    test_code='def test_secret():\n    key = "gsk_1234567890abcdefghijklmnop"\n    assert key.startswith("gsk_")\n',
                     log_id=log_id,
                 )
             ]
@@ -431,6 +482,156 @@ def test_validation_rejects_bad_llm_outputs_without_persisting(
         )
     ).scalar_one()
     assert count == 0
+
+
+@pytest.mark.parametrize(
+    ("label", "code"),
+    [
+        ("assert True", "def test_taut():\n    assert True\n"),
+        ("assert 1 == 1", "def test_eq():\n    assert 1 == 1\n"),
+        ("pass only", "def test_empty():\n    pass\n"),
+        ("ellipsis only", "def test_dots():\n    ...\n"),
+        ("comment/TODO only", "def test_todo():\n    # TODO implement\n    pass\n"),
+        ("syntax error", "def test_broken(:\n    assert x == 1\n"),
+        ("missing test function", "def helper():\n    assert compute() == 2\n"),
+        ("missing assertion", "def test_no_assert():\n    x = charge_order(1)\n    print(x)\n"),
+        ("subprocess import", "import subprocess\ndef test_sh():\n    assert subprocess.run(['ls']) == 0\n"),
+        ("os.system", "import os\ndef test_sys():\n    assert os.system('echo hi') == 0\n"),
+        ("os.popen", "import os\ndef test_pop():\n    assert os.popen('ls') is not None\n"),
+        ("shutil.rmtree", "import shutil\ndef test_rm():\n    shutil.rmtree('/tmp/x')\n    assert True is False\n"),
+        ("os.remove", "import os\ndef test_del():\n    os.remove('a.txt')\n    assert result == 1\n"),
+        ("open write", "def test_wr():\n    f = open('x.txt', 'w')\n    assert f is not None\n"),
+        ("eval", "def test_ev():\n    assert eval('1+2') == 3\n"),
+        ("exec", "def test_ex():\n    exec('x = 1')\n    assert x == 1\n"),
+    ],
+)
+def test_validator_rejects_bad_and_dangerous_python_tests(label: str, code: str) -> None:
+    validator = RegressionTestValidator(max_code_chars=8000, max_total_chars=32000)
+    payload = {"test_cases": [_make_test_case(test_code=code)]}
+    with pytest.raises(RegressionTestValidationError, match="."):
+        validator.validate(
+            payload,
+            expected_language="python",
+            expected_framework="pytest",
+            max_test_cases=1,
+            allowed_log_evidence_ids=set(),
+            allowed_source_paths={"server/app/services/billing.py"},
+            source_excerpts_by_path={
+                "server/app/services/billing.py": "def charge_order(amount): return amount"
+            },
+        )
+
+
+@pytest.mark.parametrize(
+    ("language", "label", "code"),
+    [
+        ("javascript", "tautological expect", "test('bad', () => { expect(true).toBe(true); });"),
+        ("javascript", "empty callback", "test('empty', () => {});"),
+        ("javascript", "comment TODO callback", "it('todo', () => { // TODO\n });"),
+        ("javascript", "test.todo", "test.todo('pending test');"),
+        ("javascript", "missing expect", "test('no assert', () => { const x = chargeOrder(1); });"),
+        ("javascript", "malformed delimiters", "test('broken', () => { expect(a).toBe(1);"),
+        ("javascript", "child_process", "const cp = require('child_process'); test('sh', () => { expect(cp).toBeDefined(); });"),
+        ("javascript", "execSync", "test('sh', () => { const r = execSync('ls'); expect(r).toBeDefined(); });"),
+        ("typescript", "spawn", "test('sp', () => { const p = spawn('ls'); expect(p).toBeDefined(); });"),
+        ("javascript", "fs.rmSync", "test('fs', () => { fs.rmSync('/tmp/a'); expect(a).toBeNull(); });"),
+        ("typescript", "fs.unlinkSync", "test('fs', () => { fs.unlinkSync('/tmp/a'); expect(a).toBeNull(); });"),
+        ("javascript", "eval", "test('ev', () => { expect(eval('2')).toBe(2); });"),
+        ("typescript", "new Function", "test('fn', () => { const f = new Function('return 1'); expect(f()).toBe(1); });"),
+    ],
+)
+def test_validator_rejects_bad_and_dangerous_js_ts_tests(
+    language: str,
+    label: str,
+    code: str,
+) -> None:
+    validator = RegressionTestValidator(max_code_chars=8000, max_total_chars=32000)
+    payload = {
+        "test_cases": [
+            _make_test_case(language=language, framework="jest", test_code=code)
+        ]
+    }
+    with pytest.raises(RegressionTestValidationError):
+        validator.validate(
+            payload,
+            expected_language=language,
+            expected_framework="jest",
+            max_test_cases=1,
+            allowed_log_evidence_ids=set(),
+            allowed_source_paths={"server/app/services/billing.py"},
+            source_excerpts_by_path={
+                "server/app/services/billing.py": "export function chargeOrder(amount) {}"
+            },
+            source_excerpts_truncated=True,
+        )
+
+
+def test_validator_allows_target_function_when_excerpt_is_truncated() -> None:
+    validator = RegressionTestValidator(max_code_chars=8000, max_total_chars=32000)
+    payload = {
+        "test_cases": [_make_test_case(target_function="outer_handler")]
+    }
+    # Truncated excerpt must NOT falsely reject a valid target_function.
+    cases = validator.validate(
+        payload,
+        expected_language="python",
+        expected_framework="pytest",
+        max_test_cases=1,
+        allowed_log_evidence_ids=set(),
+        allowed_source_paths={"server/app/services/billing.py"},
+        source_excerpts_by_path={
+            "server/app/services/billing.py": "raise RuntimeError('pool exhausted')\n... [truncated]"
+        },
+        source_excerpts_truncated=True,
+    )
+    assert len(cases) == 1
+
+
+def test_validator_accepts_valid_python_class_test_and_jest_comments() -> None:
+    validator = RegressionTestValidator(max_code_chars=8000, max_total_chars=32000)
+    class_test = (
+        "class TestBilling:\n"
+        "    def test_closes_session(self):\n"
+        "        session = make_session()\n"
+        "        assert charge_order(session, 50) == 'ok'\n"
+    )
+    py_cases = validator.validate(
+        {"test_cases": [_make_test_case(test_code=class_test)]},
+        expected_language="python",
+        expected_framework="pytest",
+        max_test_cases=1,
+        allowed_log_evidence_ids=set(),
+        allowed_source_paths={"server/app/services/billing.py"},
+        source_excerpts_by_path={"server/app/services/billing.py": "def charge_order(s, a): pass"},
+    )
+    assert len(py_cases) == 1
+
+    # URL containing '//' inside a string literal must NOT break JS comment stripping.
+    js_test = (
+        "test('handles endpoint URL safely', () => {\n"
+        "  const url = 'https://api.example.com/charge';\n"
+        "  expect(chargeOrder(url)).toEqual({ ok: true });\n"
+        "});\n"
+    )
+    js_cases = validator.validate(
+        {
+            "test_cases": [
+                _make_test_case(
+                    language="javascript",
+                    framework="jest",
+                    target_function="chargeOrder",
+                    test_code=js_test,
+                )
+            ]
+        },
+        expected_language="javascript",
+        expected_framework="jest",
+        max_test_cases=1,
+        allowed_log_evidence_ids=set(),
+        allowed_source_paths={"server/app/services/billing.py"},
+        source_excerpts_by_path={"server/app/services/billing.py": "function chargeOrder(url) {}"},
+    )
+    assert len(js_cases) == 1
 
 
 def test_review_lifecycle_listing_filtering_and_ownership(
