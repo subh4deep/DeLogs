@@ -22,6 +22,10 @@ from app.schemas.log_event import (
     LogEventResponse,
     normalize_utc_timestamp,
 )
+from app.services.incident_detection_service import (
+    process_log_for_incident,
+    process_logs_for_incidents,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +83,7 @@ def ingest_single_log(
             event_metadata=payload.metadata,
         )
         db.add(log_event)
+        process_log_for_incident(db, log_event)
         db.commit()
         db.refresh(log_event)
         return log_event
@@ -134,6 +139,7 @@ def ingest_log_batch(
     if records:
         try:
             db.add_all(records)
+            process_logs_for_incidents(db, project_id, records)
             db.commit()
         except SQLAlchemyError as exc:
             db.rollback()

@@ -61,6 +61,7 @@ class LogEventResponse(BaseModel):
 
     id: uuid.UUID
     project_id: uuid.UUID
+    incident_id: uuid.UUID | None = None
     level: LogLevel
     message: str
     source: str | None

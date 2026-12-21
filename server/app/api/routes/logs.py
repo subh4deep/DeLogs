@@ -1,6 +1,5 @@
 """Log ingestion and query API endpoints."""
 
-from collections.abc import Generator
 import uuid
 from datetime import datetime
 
@@ -8,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.api.deps import get_db_session
 from app.models.enums import LogLevel
 from app.schemas.log_event import (
     BatchLogIngestResponse,
@@ -31,26 +30,6 @@ from app.services.log_service import (
 router = APIRouter(prefix="/projects/{project_id}/logs", tags=["logs"])
 
 
-def _get_db_session() -> Generator[Session, None, None]:
-    """Wrap get_db() so an unconfigured database returns HTTP 503 cleanly."""
-    try:
-        gen = get_db()
-        session = next(gen)
-    except RuntimeError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Database is not configured.",
-        ) from exc
-
-    try:
-        yield session
-    finally:
-        try:
-            next(gen)
-        except StopIteration:
-            pass
-
-
 @router.post(
     "",
     response_model=LogEventResponse,
@@ -60,7 +39,7 @@ def _get_db_session() -> Generator[Session, None, None]:
 def create_log_event(
     project_id: uuid.UUID,
     payload: LogEventCreate,
-    db: Session = Depends(_get_db_session),
+    db: Session = Depends(get_db_session),
 ) -> LogEventResponse:
     """Validate and persist a single log event for a project."""
     try:
@@ -98,7 +77,7 @@ def create_log_event(
 def create_log_events_batch(
     project_id: uuid.UUID,
     payload: LogBatchIngestRequest,
-    db: Session = Depends(_get_db_session),
+    db: Session = Depends(get_db_session),
 ) -> BatchLogIngestResponse | JSONResponse:
     """Validate all events and persist valid entries in a single transaction."""
     try:
@@ -154,7 +133,7 @@ def get_project_logs(
         ge=0,
         description="Number of logs to skip for pagination.",
     ),
-    db: Session = Depends(_get_db_session),
+    db: Session = Depends(get_db_session),
 ) -> LogEventListResponse:
     """Retrieve stored logs for a project ordered newest first."""
     try:

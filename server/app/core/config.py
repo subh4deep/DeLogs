@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     app_debug: bool = False
     cors_origins: str = "http://localhost:5173"
     database_url: str | None = None
+    incident_grouping_window_minutes: int = 10
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
@@ -33,6 +34,14 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             stripped = value.strip()
             return stripped or None
+        return value
+
+    @field_validator("incident_grouping_window_minutes")
+    @classmethod
+    def validate_grouping_window(cls, value: int) -> int:
+        """Ensure the incident grouping window is at least 1 minute."""
+        if value < 1:
+            raise ValueError("INCIDENT_GROUPING_WINDOW_MINUTES must be >= 1.")
         return value
 
     @property

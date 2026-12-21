@@ -60,3 +60,33 @@ def test_project(db_session: Session) -> Generator[Project, None, None]:
         if existing_user is not None:
             db_session.delete(existing_user)
             db_session.commit()
+
+
+@pytest.fixture()
+def second_project(db_session: Session) -> Generator[Project, None, None]:
+    """Create a second isolated user and project for cross-project tests."""
+    user = User(
+        id=uuid.uuid4(),
+        email=f"pytest-second-{uuid.uuid4().hex}@delogs.local",
+        hashed_password="not-a-real-auth-hash",
+    )
+    project = Project(
+        id=uuid.uuid4(),
+        name="Pytest Second Service",
+        description="Secondary temporary project for isolation tests.",
+        owner_id=user.id,
+    )
+    db_session.add(user)
+    db_session.add(project)
+    db_session.commit()
+    db_session.refresh(project)
+
+    try:
+        yield project
+    finally:
+        existing_user = db_session.execute(
+            select(User).where(User.id == user.id)
+        ).scalar_one_or_none()
+        if existing_user is not None:
+            db_session.delete(existing_user)
+            db_session.commit()

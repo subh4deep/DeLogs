@@ -23,6 +23,7 @@ from app.models.enums import IncidentSeverity, IncidentStatus
 
 if TYPE_CHECKING:
     from app.models.investigation import Investigation
+    from app.models.log_event import LogEvent
     from app.models.project import Project
 
 
@@ -34,6 +35,21 @@ class Incident(TimestampMixin, Base):
         CheckConstraint("occurrence_count >= 1", name="occurrence_count_positive"),
         CheckConstraint("last_seen >= first_seen", name="last_seen_gte_first_seen"),
         Index("ix_incidents_project_status_severity", "project_id", "status", "severity"),
+        Index(
+            "ix_incidents_project_fingerprint_status_last_seen",
+            "project_id",
+            "fingerprint",
+            "status",
+            "last_seen",
+        ),
+        Index(
+            "uq_incidents_active_project_fingerprint_first_seen",
+            "project_id",
+            "fingerprint",
+            "first_seen",
+            unique=True,
+            postgresql_where=text("status IN ('OPEN', 'INVESTIGATING')"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -44,6 +60,11 @@ class Incident(TimestampMixin, Base):
     project_id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("projects.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    fingerprint: Mapped[str] = mapped_column(
+        String(64),
         index=True,
         nullable=False,
     )
@@ -92,6 +113,7 @@ class Incident(TimestampMixin, Base):
     )
 
     project: Mapped["Project"] = relationship(back_populates="incidents")
+    log_events: Mapped[list["LogEvent"]] = relationship(back_populates="incident")
     investigations: Mapped[list["Investigation"]] = relationship(
         back_populates="incident",
         cascade="all, delete-orphan",
