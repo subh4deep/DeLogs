@@ -6,6 +6,12 @@ from app.schemas.incident import (
     IncidentResponse,
     IncidentStatusUpdateRequest,
 )
+from app.schemas.investigation import (
+    InvestigationEvidenceItem,
+    InvestigationListResponse,
+    InvestigationOutput,
+    InvestigationResponse,
+)
 from app.schemas.log_event import (
     BatchFieldError,
     BatchItemError,
@@ -24,6 +30,10 @@ __all__ = [
     "IncidentListResponse",
     "IncidentResponse",
     "IncidentStatusUpdateRequest",
+    "InvestigationEvidenceItem",
+    "InvestigationListResponse",
+    "InvestigationOutput",
+    "InvestigationResponse",
     "LogBatchIngestRequest",
     "LogEventCreate",
     "LogEventListResponse",

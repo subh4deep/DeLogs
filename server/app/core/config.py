@@ -21,16 +21,25 @@ class Settings(BaseSettings):
     database_url: str | None = None
     incident_grouping_window_minutes: int = 10
 
+    # LLM provider configuration (secrets loaded exclusively from environment / server/.env)
+    llm_provider: str = "groq"
+    groq_api_key: str | None = None
+    groq_model: str = "llama-3.3-70b-versatile"
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    llm_timeout_seconds: float = 30.0
+    investigation_max_logs: int = 50
+    investigation_max_context_chars: int = 24000
+
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
         env_file_encoding="utf-8",
         extra="ignore",
     )
 
-    @field_validator("database_url", mode="before")
+    @field_validator("database_url", "groq_api_key", mode="before")
     @classmethod
-    def normalize_database_url(cls, value: object) -> object:
-        """Treat blank DATABASE_URL strings as unconfigured."""
+    def normalize_optional_secret(cls, value: object) -> object:
+        """Treat blank secret/URL strings as unconfigured."""
         if isinstance(value, str):
             stripped = value.strip()
             return stripped or None
@@ -42,6 +51,30 @@ class Settings(BaseSettings):
         """Ensure the incident grouping window is at least 1 minute."""
         if value < 1:
             raise ValueError("INCIDENT_GROUPING_WINDOW_MINUTES must be >= 1.")
+        return value
+
+    @field_validator("llm_timeout_seconds")
+    @classmethod
+    def validate_llm_timeout(cls, value: float) -> float:
+        """Ensure LLM request timeout is positive."""
+        if value <= 0:
+            raise ValueError("LLM_TIMEOUT_SECONDS must be > 0.")
+        return value
+
+    @field_validator("investigation_max_logs")
+    @classmethod
+    def validate_max_logs(cls, value: int) -> int:
+        """Ensure investigation log limit is at least 1."""
+        if value < 1:
+            raise ValueError("INVESTIGATION_MAX_LOGS must be >= 1.")
+        return value
+
+    @field_validator("investigation_max_context_chars")
+    @classmethod
+    def validate_max_context_chars(cls, value: int) -> int:
+        """Ensure investigation context size limit is reasonable."""
+        if value < 500:
+            raise ValueError("INVESTIGATION_MAX_CONTEXT_CHARS must be >= 500.")
         return value
 
     @property
