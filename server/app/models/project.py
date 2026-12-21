@@ -10,6 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
+    from app.models.github_repository import GitHubRepository
     from app.models.incident import Incident
     from app.models.log_event import LogEvent
     from app.models.user import User
@@ -47,5 +48,10 @@ class Project(TimestampMixin, Base):
     )
     incidents: Mapped[list["Incident"]] = relationship(
         back_populates="project",
+        cascade="all, delete-orphan",
+    )
+    github_repository: Mapped["GitHubRepository | None"] = relationship(
+        back_populates="project",
+        uselist=False,
         cascade="all, delete-orphan",
     )

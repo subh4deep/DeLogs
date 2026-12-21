@@ -30,13 +30,21 @@ class Settings(BaseSettings):
     investigation_max_logs: int = 50
     investigation_max_context_chars: int = 24000
 
+    # GitHub read-only integration (token loaded exclusively from environment / server/.env)
+    github_token: str | None = None
+    github_api_base_url: str = "https://api.github.com"
+    github_timeout_seconds: float = 15.0
+    github_max_file_bytes: int = 100_000
+    source_context_max_files: int = 5
+    source_context_max_chars: int = 12_000
+
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
         env_file_encoding="utf-8",
         extra="ignore",
     )
 
-    @field_validator("database_url", "groq_api_key", mode="before")
+    @field_validator("database_url", "groq_api_key", "github_token", mode="before")
     @classmethod
     def normalize_optional_secret(cls, value: object) -> object:
         """Treat blank secret/URL strings as unconfigured."""
@@ -53,28 +61,36 @@ class Settings(BaseSettings):
             raise ValueError("INCIDENT_GROUPING_WINDOW_MINUTES must be >= 1.")
         return value
 
-    @field_validator("llm_timeout_seconds")
+    @field_validator("llm_timeout_seconds", "github_timeout_seconds")
     @classmethod
-    def validate_llm_timeout(cls, value: float) -> float:
-        """Ensure LLM request timeout is positive."""
+    def validate_positive_timeout(cls, value: float) -> float:
+        """Ensure external API request timeouts are positive."""
         if value <= 0:
-            raise ValueError("LLM_TIMEOUT_SECONDS must be > 0.")
+            raise ValueError("Request timeout seconds must be > 0.")
         return value
 
-    @field_validator("investigation_max_logs")
+    @field_validator("investigation_max_logs", "source_context_max_files")
     @classmethod
-    def validate_max_logs(cls, value: int) -> int:
-        """Ensure investigation log limit is at least 1."""
+    def validate_positive_count(cls, value: int) -> int:
+        """Ensure count limits are at least 1."""
         if value < 1:
-            raise ValueError("INVESTIGATION_MAX_LOGS must be >= 1.")
+            raise ValueError("Configured count limit must be >= 1.")
         return value
 
-    @field_validator("investigation_max_context_chars")
+    @field_validator("investigation_max_context_chars", "source_context_max_chars")
     @classmethod
     def validate_max_context_chars(cls, value: int) -> int:
-        """Ensure investigation context size limit is reasonable."""
+        """Ensure context size limits are reasonable."""
         if value < 500:
-            raise ValueError("INVESTIGATION_MAX_CONTEXT_CHARS must be >= 500.")
+            raise ValueError("Context character limit must be >= 500.")
+        return value
+
+    @field_validator("github_max_file_bytes")
+    @classmethod
+    def validate_github_max_file_bytes(cls, value: int) -> int:
+        """Ensure GitHub file size limit is at least 1 KiB."""
+        if value < 1024:
+            raise ValueError("GITHUB_MAX_FILE_BYTES must be >= 1024.")
         return value
 
     @property

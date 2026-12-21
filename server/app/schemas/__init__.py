@@ -1,5 +1,13 @@
 """Pydantic schemas package."""
 
+from app.schemas.github import (
+    GitHubFileResponse,
+    GitHubRepositoryConnectRequest,
+    GitHubRepositoryResponse,
+    GitHubRepositoryUpdateRequest,
+    GitHubTreeEntryResponse,
+    GitHubTreeResponse,
+)
 from app.schemas.health import HealthResponse
 from app.schemas.incident import (
     IncidentListResponse,
@@ -11,6 +19,7 @@ from app.schemas.investigation import (
     InvestigationListResponse,
     InvestigationOutput,
     InvestigationResponse,
+    InvestigationSourceEvidenceItem,
 )
 from app.schemas.log_event import (
     BatchFieldError,
@@ -26,6 +35,12 @@ __all__ = [
     "BatchFieldError",
     "BatchItemError",
     "BatchLogIngestResponse",
+    "GitHubFileResponse",
+    "GitHubRepositoryConnectRequest",
+    "GitHubRepositoryResponse",
+    "GitHubRepositoryUpdateRequest",
+    "GitHubTreeEntryResponse",
+    "GitHubTreeResponse",
     "HealthResponse",
     "IncidentListResponse",
     "IncidentResponse",
@@ -34,6 +49,7 @@ __all__ = [
     "InvestigationListResponse",
     "InvestigationOutput",
     "InvestigationResponse",
+    "InvestigationSourceEvidenceItem",
     "LogBatchIngestRequest",
     "LogEventCreate",
     "LogEventListResponse",

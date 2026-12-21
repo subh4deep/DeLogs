@@ -58,6 +58,12 @@ class Investigation(CreatedAtMixin, Base):
         default=list,
         server_default=text("'[]'::jsonb"),
     )
+    source_evidence: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
     alternative_causes: Mapped[list[str]] = mapped_column(
         JSONB,
         nullable=False,

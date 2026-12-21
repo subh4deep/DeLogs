@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class InvestigationEvidenceItem(BaseModel):
@@ -22,6 +22,34 @@ class InvestigationEvidenceItem(BaseModel):
         return stripped
 
 
+class InvestigationSourceEvidenceItem(BaseModel):
+    """Supporting source-code evidence referencing a verified repository file."""
+
+    file_path: str
+    start_line: int | None = Field(default=None, ge=1)
+    end_line: int | None = Field(default=None, ge=1)
+    explanation: str
+    relevant_excerpt: str
+
+    @field_validator("file_path", "explanation", "relevant_excerpt")
+    @classmethod
+    def validate_non_empty_source_text(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Field must not be empty.")
+        return stripped
+
+    @model_validator(mode="after")
+    def validate_line_range(self) -> "InvestigationSourceEvidenceItem":
+        if (
+            self.start_line is not None
+            and self.end_line is not None
+            and self.end_line < self.start_line
+        ):
+            raise ValueError("end_line must be greater than or equal to start_line.")
+        return self
+
+
 class InvestigationOutput(BaseModel):
     """Structured analysis returned by an LLM provider and validated before storage."""
 
@@ -30,6 +58,7 @@ class InvestigationOutput(BaseModel):
     suggested_fix: str
     confidence_score: float = Field(..., ge=0.0, le=1.0)
     evidence: list[InvestigationEvidenceItem] = Field(default_factory=list)
+    source_evidence: list[InvestigationSourceEvidenceItem] = Field(default_factory=list)
     alternative_causes: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
 
@@ -59,6 +88,7 @@ class InvestigationResponse(BaseModel):
     suggested_fix: str | None
     confidence_score: float | None
     evidence: list[InvestigationEvidenceItem] = Field(default_factory=list)
+    source_evidence: list[InvestigationSourceEvidenceItem] = Field(default_factory=list)
     alternative_causes: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
     provider: str | None = None
