@@ -44,11 +44,19 @@ from app.schemas.test_execution import (
     TestExecutionListResponse,
     TestExecutionResponse,
 )
+from app.schemas.verification import (
+    FixVerificationListResponse,
+    FixVerificationResponse,
+    VerificationDetails,
+    VerificationEvidence,
+)
 
 __all__ = [
     "BatchFieldError",
     "BatchItemError",
     "BatchLogIngestResponse",
+    "FixVerificationListResponse",
+    "FixVerificationResponse",
     "GeneratedRegressionTestsPayload",
     "GeneratedTestCase",
     "GitHubFileResponse",
@@ -78,4 +86,6 @@ __all__ = [
     "SUPPORTED_LANGUAGE_FRAMEWORKS",
     "TestExecutionListResponse",
     "TestExecutionResponse",
+    "VerificationDetails",
+    "VerificationEvidence",
 ]

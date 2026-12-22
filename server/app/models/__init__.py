@@ -11,7 +11,9 @@ from app.models.enums import (
     RegressionTestStatus,
     RegressionTestType,
     TestExecutionStatus,
+    VerificationStatus,
 )
+from app.models.fix_verification import FixVerification
 from app.models.github_repository import GitHubRepository
 from app.models.incident import Incident
 from app.models.investigation import Investigation
@@ -23,6 +25,7 @@ from app.models.user import User
 
 __all__ = [
     "Base",
+    "FixVerification",
     "GitHubRepository",
     "Incident",
     "IncidentSeverity",
@@ -37,4 +40,5 @@ __all__ = [
     "TestExecution",
     "TestExecutionStatus",
     "User",
+    "VerificationStatus",
 ]

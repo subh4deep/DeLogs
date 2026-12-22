@@ -57,3 +57,11 @@ class TestExecutionStatus(str, Enum):
     FAILED = "FAILED"
     TIMED_OUT = "TIMED_OUT"
     ERROR = "ERROR"
+
+
+class VerificationStatus(str, Enum):
+    """Deterministic outcome of verifying an execution of an approved test."""
+
+    VERIFIED = "VERIFIED"
+    NOT_VERIFIED = "NOT_VERIFIED"
+    INCONCLUSIVE = "INCONCLUSIVE"

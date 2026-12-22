@@ -10,6 +10,7 @@ from app.api.routes import (
     logs,
     regression_tests,
     test_executions,
+    verifications,
 )
 
 api_v1_router = APIRouter(prefix="/api/v1")
@@ -19,6 +20,7 @@ api_v1_router.include_router(investigations.router)
 api_v1_router.include_router(github.router)
 api_v1_router.include_router(regression_tests.router)
 api_v1_router.include_router(test_executions.router)
+api_v1_router.include_router(verifications.router)
 
 api_router = APIRouter()
 api_router.include_router(health.router)
