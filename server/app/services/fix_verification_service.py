@@ -1,9 +1,12 @@
 """Deterministic Fix Verification Engine connecting executions to auditable reports."""
 
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -19,6 +22,10 @@ from app.models.investigation import Investigation
 from app.models.project import Project
 from app.models.regression_test import RegressionTest
 from app.models.test_execution import TestExecution
+from app.schemas.investigation import (
+    InvestigationEvidenceItem,
+    InvestigationSourceEvidenceItem,
+)
 from app.schemas.verification import (
     FixVerificationListResponse,
     FixVerificationResponse,
@@ -37,6 +44,7 @@ from app.services.test_execution_service import (
 logger = logging.getLogger(__name__)
 
 _MAX_EXCERPT_CHARS = 2_000
+_MAX_ERROR_MESSAGE_CHARS = 300
 _SCOPE_STATEMENT = (
     "Verification evaluates only the recorded isolated Docker sandbox execution of the "
     "approved regression test against the available test context. Production behavior "
@@ -47,6 +55,15 @@ _COMMON_LIMITATIONS: tuple[str, ...] = (
     "Production behavior has not been independently verified.",
     "Passing an isolated sandbox test does not confirm the production incident is resolved.",
     "Incident status is never changed automatically by verification.",
+)
+
+_DOCKER_INFRA_RE = re.compile(
+    r"(?i)(?:docker\.sock|delogs-sandbox-|delogs-runner-|docker daemon|"
+    r"cannot connect to the docker|npipe://|unix://|container\s+[0-9a-f]{12,})"
+)
+_WINDOWS_PATH_RE = re.compile(r"\b[A-Za-z]:[\\/][^\s'\",;)]*")
+_LINUX_HOST_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_:])/(?:var|etc|home|root|usr|opt|tmp|proc|sys|run|mnt|srv|lib|bin|sbin)/[^\s'\",;)]*"
 )
 
 
@@ -66,16 +83,59 @@ def _excerpt_and_redact(text: str | None) -> str:
 def _sanitize_error_message(error_message: str | None) -> str | None:
     if not error_message:
         return None
-    redacted = redact_secrets(error_message)
-    # Strip internal Docker container identifiers if present.
-    if "docker.sock" in redacted.lower() or "delogs-sandbox-" in redacted.lower():
+    stripped = error_message.strip()
+    if not stripped:
+        return None
+    if _DOCKER_INFRA_RE.search(stripped):
         return "Sandbox runtime encountered an internal infrastructure error."
-    return redacted
+    sanitized = redact_secrets(stripped)
+    sanitized = _WINDOWS_PATH_RE.sub("[REDACTED_PATH]", sanitized)
+    sanitized = _LINUX_HOST_PATH_RE.sub("[REDACTED_PATH]", sanitized)
+    if len(sanitized) > _MAX_ERROR_MESSAGE_CHARS:
+        return sanitized[:_MAX_ERROR_MESSAGE_CHARS].rstrip() + "..."
+    return sanitized
+
+
+def _count_valid_log_evidence(raw_items: Any) -> tuple[int, int]:
+    """Validate investigation log evidence items against InvestigationEvidenceItem."""
+    if not isinstance(raw_items, list):
+        return 0, 1 if raw_items is not None else 0
+    valid = 0
+    invalid = 0
+    for item in raw_items:
+        if not isinstance(item, dict) or not item:
+            invalid += 1
+            continue
+        try:
+            InvestigationEvidenceItem.model_validate(item)
+            valid += 1
+        except ValidationError:
+            invalid += 1
+    return valid, invalid
+
+
+def _count_valid_source_evidence(raw_items: Any) -> tuple[int, int]:
+    """Validate investigation source evidence items against InvestigationSourceEvidenceItem."""
+    if not isinstance(raw_items, list):
+        return 0, 1 if raw_items is not None else 0
+    valid = 0
+    invalid = 0
+    for item in raw_items:
+        if not isinstance(item, dict) or not item:
+            invalid += 1
+            continue
+        try:
+            InvestigationSourceEvidenceItem.model_validate(item)
+            valid += 1
+        except ValidationError:
+            invalid += 1
+    return valid, invalid
 
 
 def evaluate_verification_outcome(
     execution_status: TestExecutionStatus,
     *,
+    exit_code: int | None = None,
     has_investigation: bool,
     has_supporting_evidence: bool,
 ) -> tuple[VerificationStatus, str, list[str]]:
@@ -93,16 +153,26 @@ def evaluate_verification_outcome(
 
     if not has_supporting_evidence:
         limitations.append(
-            "Associated investigation lacks supporting log and source-code evidence."
+            "Associated investigation lacks valid supporting log and source-code evidence."
         )
         return (
             VerificationStatus.INCONCLUSIVE,
             "Verification is inconclusive because the associated investigation lacks "
-            "supporting log and source-code evidence.",
+            "valid supporting log and source-code evidence.",
             limitations,
         )
 
     if execution_status == TestExecutionStatus.PASSED:
+        if exit_code != 0:
+            limitations.append(
+                "Execution status is PASSED, but exit_code is missing or non-zero."
+            )
+            return (
+                VerificationStatus.INCONCLUSIVE,
+                "Verification is inconclusive because execution status PASSED is "
+                "inconsistent with the recorded exit code.",
+                limitations,
+            )
         return (
             VerificationStatus.VERIFIED,
             "Regression test passed successfully in the isolated Docker sandbox. "
@@ -249,15 +319,32 @@ class FixVerificationService:
             logger.warning("Failed loading verification inputs (%s).", type(exc).__name__)
             raise DatabaseOperationError("Failed to load verification inputs.") from exc
 
-        log_evidence_count = len(investigation.evidence or []) if investigation else 0
-        source_evidence_count = len(investigation.source_evidence or []) if investigation else 0
+        if investigation is not None:
+            log_evidence_count, invalid_log_count = _count_valid_log_evidence(
+                investigation.evidence
+            )
+            source_evidence_count, invalid_source_count = _count_valid_source_evidence(
+                investigation.source_evidence
+            )
+        else:
+            log_evidence_count = invalid_log_count = 0
+            source_evidence_count = invalid_source_count = 0
+
         has_supporting_evidence = (log_evidence_count + source_evidence_count) > 0
 
         status_result, summary, limitations = evaluate_verification_outcome(
             execution.status,
+            exit_code=execution.exit_code,
             has_investigation=investigation is not None,
             has_supporting_evidence=has_supporting_evidence,
         )
+
+        invalid_total = invalid_log_count + invalid_source_count
+        if invalid_total > 0:
+            limitations.append(
+                f"Ignored {invalid_total} malformed investigation evidence "
+                f"entr{'y' if invalid_total == 1 else 'ies'}."
+            )
 
         details = VerificationDetails(
             scope_statement=_SCOPE_STATEMENT,

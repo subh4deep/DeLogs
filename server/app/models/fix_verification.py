@@ -3,7 +3,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import Enum as SAEnum, ForeignKey, Index, Text, text
+from sqlalchemy import CheckConstraint, Enum as SAEnum, ForeignKey, Index, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,6 +16,10 @@ class FixVerification(CreatedAtMixin, Base):
 
     __tablename__ = "fix_verifications"
     __table_args__ = (
+        CheckConstraint(
+            "jsonb_typeof(verification_details) = 'object'",
+            name="verification_details_is_object",
+        ),
         Index(
             "ix_fix_verifications_project_incident_created_at",
             "project_id",
