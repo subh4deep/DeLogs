@@ -1,7 +1,7 @@
 """RegressionTest ORM model storing AI-proposed regression tests for human review."""
 
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     CheckConstraint,
@@ -13,10 +13,13 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
 from app.models.enums import RegressionTestStatus, RegressionTestType
+
+if TYPE_CHECKING:
+    from app.models.test_execution import TestExecution
 
 
 class RegressionTest(TimestampMixin, Base):
@@ -110,4 +113,9 @@ class RegressionTest(TimestampMixin, Base):
         nullable=False,
         default=RegressionTestStatus.GENERATED,
         server_default=text("'GENERATED'"),
+    )
+
+    executions: Mapped[list["TestExecution"]] = relationship(
+        back_populates="regression_test",
+        cascade="all, delete-orphan",
     )

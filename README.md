@@ -184,6 +184,74 @@ npm run build
 - Monorepo foundation (`client/` and `server/`)
 - Environment-based configuration with `.env.example` templates
 - Docker Compose configuration for local PostgreSQL
-- SQLAlchemy engine/session setup (`app/core/database.py`) and declarative `Base`
-- FastAPI `GET /health` endpoint with live database connectivity check
+- SQLAlchemy engine/session setup (`app/core/database.py`), declarative `Base`, and Alembic migrations
+- Log ingestion API (`/api/v1/projects/{project_id}/logs`)
+- Deterministic incident detection & grouping engine (`/api/v1/projects/{project_id}/incidents`)
+- AI incident investigation engine (`/api/v1/projects/{project_id}/incidents/{incident_id}/investigations`)
+- Read-only GitHub repository integration & source context retrieval (`/api/v1/projects/{project_id}/github/repository`)
+- AI regression test generation, validation & human review (`/api/v1/projects/{project_id}/incidents/{incident_id}/regression-tests`)
+- Isolated Docker regression test execution engine (`/api/v1/projects/{project_id}/incidents/{incident_id}/regression-tests/{test_id}/execute`)
 - DeLogs-branded dashboard placeholder connected to `/health`
+
+## Isolated Regression Test Execution
+
+Only human-**`APPROVED`** regression tests can be executed. Execution never runs inside the FastAPI process or directly on the host.
+
+### Architecture
+
+```text
+FastAPI API
+  -> TestExecutionService (verifies ownership, APPROVED status, runtime)
+  -> DockerSandboxRunner (fixed trusted image, stdin payload, strict limits)
+  -> Isolated Docker Container (no network, no mounts, non-root, read-only rootfs)
+  -> TestExecution record persisted in PostgreSQL
+```
+
+### Supported Runtimes & Runner Images
+
+- **Python / pytest** — `server/sandbox/python/Dockerfile` (`python:3.12.8-slim`, `pytest==8.3.4`)
+- **JavaScript / Jest** — `server/sandbox/node/Dockerfile` (`node:22.12.0-alpine`, `jest==29.7.0`)
+- **TypeScript / Jest** — `server/sandbox/node/Dockerfile` (`node:22.12.0-alpine`, `jest==29.7.0`, `ts-jest==29.2.5`, `typescript==5.7.2`)
+
+Build the trusted runner images locally (requires Docker Desktop / Docker Engine):
+
+```bash
+docker build -t delogs-runner-python:0.1.0 server/sandbox/python
+docker build -t delogs-runner-node:0.1.0 server/sandbox/node
+```
+
+### Security Restrictions & Resource Limits
+
+Each execution launches a fresh ephemeral container with:
+- Zero host filesystem mounts (`-v` / `--mount` never used) and zero Docker socket access
+- Zero environment secrets passed into the container
+- Disabled networking (`--network none`)
+- Non-root user (`--user 10001:10001`)
+- All Linux capabilities dropped (`--cap-drop ALL`) and `--security-opt no-new-privileges`
+- Read-only root filesystem (`--read-only`) with size-bounded `noexec,nosuid,nodev` tmpfs for `/workspace` (16 MB) and `/tmp` (32 MB)
+- Configurable CPU (`SANDBOX_CPUS`, default `1.0`), memory & swap (`SANDBOX_MEMORY_MB`, default `256` MB), PID (`SANDBOX_PIDS_LIMIT`, default `64`), timeout (`SANDBOX_TIMEOUT_SECONDS`, default `30`s), and stdout/stderr cap (`SANDBOX_MAX_OUTPUT_BYTES`, default `65536` bytes)
+- Unconditional `docker rm -f` cleanup in a `finally` block (including failure and timeout paths)
+- If Docker is unavailable, the execution attempt is recorded as `ERROR` and the API returns `503 Service Unavailable` with no host fallback.
+
+### Running Opt-In Docker Integration Tests
+
+```bash
+cd server
+pytest -m docker tests/test_docker_runner_integration.py
+```
+
+### Windows Environment Notes
+
+On Windows hosts where Application Control / Smart App Control blocks unsigned C-extension DLLs:
+
+```powershell
+$env:PATH = "C:\Program Files\PostgreSQL\19\bin;" + $env:PATH
+$env:PSYCOPG_IMPL = "python"
+$env:DISABLE_SQLALCHEMY_CEXT = "1"
+```
+
+### Known Limitations
+
+- Docker containers share the host kernel; this is **not** a complete multi-tenant security boundary without microVM/gVisor isolation and a formal security review.
+- Execution is synchronous per request (bounded by `SANDBOX_TIMEOUT_SECONDS`); there is no background queue (Redis/Celery) yet.
+- Generated tests are passed via stdin as standalone files without mounting the full application repository or installing external packages.

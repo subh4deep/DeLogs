@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from app.models.github_repository import GitHubRepository
     from app.models.incident import Incident
     from app.models.log_event import LogEvent
+    from app.models.test_execution import TestExecution
     from app.models.user import User
 
 
@@ -53,5 +54,9 @@ class Project(TimestampMixin, Base):
     github_repository: Mapped["GitHubRepository | None"] = relationship(
         back_populates="project",
         uselist=False,
+        cascade="all, delete-orphan",
+    )
+    test_executions: Mapped[list["TestExecution"]] = relationship(
+        back_populates="project",
         cascade="all, delete-orphan",
     )

@@ -10,6 +10,7 @@ from app.models.enums import (
     LogLevel,
     RegressionTestStatus,
     RegressionTestType,
+    TestExecutionStatus,
 )
 from app.models.github_repository import GitHubRepository
 from app.models.incident import Incident
@@ -17,6 +18,7 @@ from app.models.investigation import Investigation
 from app.models.log_event import LogEvent
 from app.models.project import Project
 from app.models.regression_test import RegressionTest
+from app.models.test_execution import TestExecution
 from app.models.user import User
 
 __all__ = [
@@ -32,5 +34,7 @@ __all__ = [
     "RegressionTest",
     "RegressionTestStatus",
     "RegressionTestType",
+    "TestExecution",
+    "TestExecutionStatus",
     "User",
 ]

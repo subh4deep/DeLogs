@@ -40,6 +40,10 @@ from app.schemas.regression_test import (
     RegressionTestStatusUpdateRequest,
     SUPPORTED_LANGUAGE_FRAMEWORKS,
 )
+from app.schemas.test_execution import (
+    TestExecutionListResponse,
+    TestExecutionResponse,
+)
 
 __all__ = [
     "BatchFieldError",
@@ -72,4 +76,6 @@ __all__ = [
     "RegressionTestResponse",
     "RegressionTestStatusUpdateRequest",
     "SUPPORTED_LANGUAGE_FRAMEWORKS",
+    "TestExecutionListResponse",
+    "TestExecutionResponse",
 ]

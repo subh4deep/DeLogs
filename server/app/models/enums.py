@@ -44,3 +44,16 @@ class RegressionTestStatus(str, Enum):
     GENERATED = "GENERATED"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
+
+
+class TestExecutionStatus(str, Enum):
+    """Lifecycle status of an isolated regression test execution."""
+
+    __test__ = False
+
+    QUEUED = "QUEUED"
+    RUNNING = "RUNNING"
+    PASSED = "PASSED"
+    FAILED = "FAILED"
+    TIMED_OUT = "TIMED_OUT"
+    ERROR = "ERROR"

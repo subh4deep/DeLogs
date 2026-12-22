@@ -44,6 +44,16 @@ class Settings(BaseSettings):
     regression_test_max_total_chars: int = 32_000
     regression_test_max_context_chars: int = 24_000
 
+    # Isolated Docker sandbox execution settings
+    sandbox_docker_binary: str = "docker"
+    sandbox_python_image: str = "delogs-runner-python:0.1.0"
+    sandbox_node_image: str = "delogs-runner-node:0.1.0"
+    sandbox_timeout_seconds: float = 30.0
+    sandbox_cpus: float = 1.0
+    sandbox_memory_mb: int = 256
+    sandbox_pids_limit: int = 64
+    sandbox_max_output_bytes: int = 65_536
+
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
         env_file_encoding="utf-8",
@@ -67,24 +77,46 @@ class Settings(BaseSettings):
             raise ValueError("INCIDENT_GROUPING_WINDOW_MINUTES must be >= 1.")
         return value
 
-    @field_validator("llm_timeout_seconds", "github_timeout_seconds")
+    @field_validator(
+        "llm_timeout_seconds",
+        "github_timeout_seconds",
+        "sandbox_timeout_seconds",
+        "sandbox_cpus",
+    )
     @classmethod
-    def validate_positive_timeout(cls, value: float) -> float:
-        """Ensure external API request timeouts are positive."""
+    def validate_positive_float(cls, value: float) -> float:
+        """Ensure timeouts and CPU limits are positive."""
         if value <= 0:
-            raise ValueError("Request timeout seconds must be > 0.")
+            raise ValueError("Configured float limit must be > 0.")
         return value
 
     @field_validator(
         "investigation_max_logs",
         "source_context_max_files",
         "regression_test_max_cases",
+        "sandbox_pids_limit",
     )
     @classmethod
     def validate_positive_count(cls, value: int) -> int:
         """Ensure count limits are at least 1."""
         if value < 1:
             raise ValueError("Configured count limit must be >= 1.")
+        return value
+
+    @field_validator("sandbox_memory_mb")
+    @classmethod
+    def validate_sandbox_memory(cls, value: int) -> int:
+        """Ensure sandbox memory limit is at least 64 MB."""
+        if value < 64:
+            raise ValueError("SANDBOX_MEMORY_MB must be >= 64.")
+        return value
+
+    @field_validator("sandbox_max_output_bytes")
+    @classmethod
+    def validate_sandbox_output_bytes(cls, value: int) -> int:
+        """Ensure sandbox output limit is at least 1 KiB."""
+        if value < 1024:
+            raise ValueError("SANDBOX_MAX_OUTPUT_BYTES must be >= 1024.")
         return value
 
     @field_validator(
