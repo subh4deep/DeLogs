@@ -13,6 +13,8 @@ from app.services.log_service import DatabaseOperationError, ProjectNotFoundErro
 from app.services.regression_test_service import RegressionTestNotFoundError
 from app.services.sandbox import SandboxUnavailableError, UnsupportedRuntimeError
 from app.services.test_execution_service import (
+    PUBLIC_SANDBOX_UNAVAILABLE_MESSAGE,
+    PUBLIC_UNSUPPORTED_RUNTIME_MESSAGE,
     TestExecutionNotFoundError,
     TestExecutionService,
     TestNotApprovedError,
@@ -44,9 +46,14 @@ def _map_error(exc: Exception) -> HTTPException:
     if isinstance(exc, UnsupportedRuntimeError):
         return HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(exc),
+            detail=PUBLIC_UNSUPPORTED_RUNTIME_MESSAGE,
         )
-    if isinstance(exc, (SandboxUnavailableError, DatabaseOperationError)):
+    if isinstance(exc, SandboxUnavailableError):
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=PUBLIC_SANDBOX_UNAVAILABLE_MESSAGE,
+        )
+    if isinstance(exc, DatabaseOperationError):
         return HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),

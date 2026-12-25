@@ -50,6 +50,17 @@ from app.schemas.verification import (
     VerificationDetails,
     VerificationEvidence,
 )
+from app.schemas.workflow import (
+    WorkflowPrepareRequest,
+    WorkflowPrepareResponse,
+    WorkflowRegressionTestCounts,
+    WorkflowStage,
+    WorkflowStatusResponse,
+    WorkflowStepError,
+    WorkflowTestGenerationStatus,
+    WorkflowVerifyApprovedRequest,
+    WorkflowVerifyApprovedResponse,
+)
 
 __all__ = [
     "BatchFieldError",
@@ -88,4 +99,13 @@ __all__ = [
     "TestExecutionResponse",
     "VerificationDetails",
     "VerificationEvidence",
+    "WorkflowPrepareRequest",
+    "WorkflowPrepareResponse",
+    "WorkflowRegressionTestCounts",
+    "WorkflowStage",
+    "WorkflowStatusResponse",
+    "WorkflowStepError",
+    "WorkflowTestGenerationStatus",
+    "WorkflowVerifyApprovedRequest",
+    "WorkflowVerifyApprovedResponse",
 ]

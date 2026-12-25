@@ -29,6 +29,9 @@ from app.services.sandbox import (
 
 logger = logging.getLogger(__name__)
 
+PUBLIC_SANDBOX_UNAVAILABLE_MESSAGE = "Docker sandbox runner is unavailable."
+PUBLIC_UNSUPPORTED_RUNTIME_MESSAGE = "Requested runtime is unsupported by the sandbox runner."
+
 
 class TestNotApprovedError(Exception):
     """Raised when execution is requested for a non-APPROVED regression test."""
@@ -40,6 +43,22 @@ class TestExecutionNotFoundError(Exception):
     """Raised when an execution record does not exist for the requested test/project."""
 
     __test__ = False
+
+
+class SandboxUnavailableWithExecutionError(SandboxUnavailableError):
+    """SandboxUnavailableError carrying the exact committed ERROR execution ID."""
+
+    def __init__(self, message: str, *, execution_id: uuid.UUID) -> None:
+        super().__init__(message)
+        self.execution_id = execution_id
+
+
+class UnsupportedRuntimeWithExecutionError(UnsupportedRuntimeError):
+    """UnsupportedRuntimeError carrying the exact committed ERROR execution ID."""
+
+    def __init__(self, message: str, *, execution_id: uuid.UUID) -> None:
+        super().__init__(message)
+        self.execution_id = execution_id
 
 
 class TestExecutionService:
@@ -164,24 +183,32 @@ class TestExecutionService:
 
         try:
             result = active_runner.execute(sandbox_request)
-        except SandboxUnavailableError:
+        except SandboxUnavailableError as exc:
             execution.status = TestExecutionStatus.ERROR
-            execution.error_message = "Docker sandbox runner is unavailable."
+            execution.error_message = PUBLIC_SANDBOX_UNAVAILABLE_MESSAGE
             execution.completed_at = datetime.now(timezone.utc)
             try:
                 db.commit()
             except SQLAlchemyError:
                 db.rollback()
-            raise
+                raise SandboxUnavailableError(PUBLIC_SANDBOX_UNAVAILABLE_MESSAGE) from exc
+            raise SandboxUnavailableWithExecutionError(
+                PUBLIC_SANDBOX_UNAVAILABLE_MESSAGE,
+                execution_id=execution.id,
+            ) from exc
         except UnsupportedRuntimeError as exc:
             execution.status = TestExecutionStatus.ERROR
-            execution.error_message = str(exc)
+            execution.error_message = PUBLIC_UNSUPPORTED_RUNTIME_MESSAGE
             execution.completed_at = datetime.now(timezone.utc)
             try:
                 db.commit()
             except SQLAlchemyError:
                 db.rollback()
-            raise
+                raise UnsupportedRuntimeError(PUBLIC_UNSUPPORTED_RUNTIME_MESSAGE) from exc
+            raise UnsupportedRuntimeWithExecutionError(
+                PUBLIC_UNSUPPORTED_RUNTIME_MESSAGE,
+                execution_id=execution.id,
+            ) from exc
 
         execution.status = result.status
         execution.exit_code = result.exit_code
