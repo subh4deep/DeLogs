@@ -1,6 +1,6 @@
 import { Route, Routes } from 'react-router-dom';
 import { DashboardPage } from '../pages/DashboardPage';
-import { IncidentDetailPlaceholderPage } from '../pages/IncidentDetailPlaceholderPage';
+import { IncidentDetailPage } from '../pages/IncidentDetailPage';
 import { IncidentsPage } from '../pages/IncidentsPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { SectionPlaceholderPage } from '../pages/SectionPlaceholderPage';
@@ -11,10 +11,7 @@ export function AppRoutes() {
     <Routes>
       <Route path="/" element={<DashboardPage />} />
       <Route path="/incidents" element={<IncidentsPage />} />
-      <Route
-        path="/incidents/:incidentId"
-        element={<IncidentDetailPlaceholderPage />}
-      />
+      <Route path="/incidents/:incidentId" element={<IncidentDetailPage />} />
       <Route
         path="/logs"
         element={

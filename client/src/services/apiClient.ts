@@ -117,6 +117,14 @@ async function request<T>(
     return undefined as T;
   }
 
+  if (data === null) {
+    throw new ApiError(
+      response.status,
+      'Received unexpected non-JSON response from the API server.',
+      null,
+    );
+  }
+
   return data as T;
 }
 
