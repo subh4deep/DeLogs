@@ -1,195 +1,162 @@
-import { useCallback, useEffect, useState } from 'react';
-import {
-  Activity,
-  Database,
-  FileSearch,
-  RefreshCw,
-  Server,
-  Sparkles,
-} from 'lucide-react';
-import { StatusCard } from '../components/StatusCard';
-import { API_BASE_URL, fetchHealthStatus } from '../services/healthService';
-import type { ConnectionState, DatabaseStatus, HealthResponse } from '../types/health';
-
-function getDatabaseDisplay(
-  connection: ConnectionState,
-  database?: DatabaseStatus,
-): { value: string; detail: string; tone: 'ok' | 'warning' | 'error' | 'neutral' } {
-  if (connection === 'checking') {
-    return {
-      value: 'Checking…',
-      detail: 'Waiting for backend health response.',
-      tone: 'neutral',
-    };
-  }
-
-  if (connection === 'error') {
-    return {
-      value: 'Unknown',
-      detail: 'Backend API must be reachable to inspect database connectivity.',
-      tone: 'neutral',
-    };
-  }
-
-  if (database === 'connected') {
-    return {
-      value: 'Connected',
-      detail: 'PostgreSQL responded to connectivity check.',
-      tone: 'ok',
-    };
-  }
-
-  if (database === 'unavailable') {
-    return {
-      value: 'Unavailable',
-      detail: 'DATABASE_URL is set, but PostgreSQL is not reachable.',
-      tone: 'warning',
-    };
-  }
-
-  return {
-    value: 'Not configured',
-    detail: 'Set DATABASE_URL in server/.env to connect PostgreSQL.',
-    tone: 'warning',
-  };
-}
+import { Link } from 'react-router-dom';
+import { ArrowRight, Database, RefreshCw, Server } from 'lucide-react';
+import { useHealth } from '../app/healthContext';
+import { useProject } from '../app/projectContext';
+import { Badge, type BadgeVariant } from '../components/ui/Badge';
+import { Button } from '../components/ui/Button';
+import { ErrorCallout } from '../components/ui/ErrorCallout';
+import { Panel, PanelBody, PanelHeader } from '../components/ui/Panel';
+import { API_BASE_URL } from '../services/apiClient';
 
 export function DashboardPage() {
-  const [connection, setConnection] = useState<ConnectionState>('checking');
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { connection, health, errorMessage, refresh } = useHealth();
+  const { projectId } = useProject();
 
-  const checkHealth = useCallback(async (signal?: AbortSignal) => {
-    setConnection('checking');
-    setErrorMessage(null);
-
-    try {
-      const data = await fetchHealthStatus(signal);
-      setHealth(data);
-      setConnection('connected');
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        return;
-      }
-      setHealth(null);
-      setConnection('error');
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Unable to reach backend API.',
-      );
-    }
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void checkHealth(controller.signal);
-    return () => controller.abort();
-  }, [checkHealth]);
-
-  const apiDisplay =
+  const apiBadge: { label: string; variant: BadgeVariant; detail: string } =
     connection === 'checking'
-      ? {
-          value: 'Checking…',
-          detail: `Requesting ${API_BASE_URL}/health`,
-          tone: 'neutral' as const,
-        }
+      ? { label: 'Checking…', variant: 'neutral', detail: `Requesting ${API_BASE_URL}/health` }
       : connection === 'connected' && health
         ? {
-            value: 'Reachable',
-            detail: `${health.service} (${health.environment}) · v${health.version}`,
-            tone: 'ok' as const,
+            label: 'Reachable',
+            variant: 'success',
+            detail: `${health.service} · v${health.version} (${health.environment})`,
           }
         : {
-            value: 'Unreachable',
+            label: 'Unreachable',
+            variant: 'critical',
             detail: errorMessage ?? `Could not reach ${API_BASE_URL}/health`,
-            tone: 'error' as const,
           };
 
-  const dbDisplay = getDatabaseDisplay(connection, health?.database);
+  const dbBadge: { label: string; variant: BadgeVariant; detail: string } =
+    connection === 'checking'
+      ? { label: 'Checking…', variant: 'neutral', detail: 'Waiting for backend response.' }
+      : connection === 'error'
+        ? {
+            label: 'Unknown',
+            variant: 'neutral',
+            detail: 'Reachable backend API required.',
+          }
+        : health?.database === 'connected'
+          ? {
+              label: 'Connected',
+              variant: 'success',
+              detail: 'PostgreSQL responded to SELECT 1 check.',
+            }
+          : health?.database === 'unavailable'
+            ? {
+                label: 'Unavailable',
+                variant: 'medium',
+                detail: 'DATABASE_URL set, but PostgreSQL is unreachable.',
+              }
+            : {
+                label: 'Unconfigured',
+                variant: 'medium',
+                detail: 'Configure DATABASE_URL in server/.env.',
+              };
 
   return (
-    <div className="space-y-10">
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/40 p-8">
-        <div className="flex flex-col justify-between gap-6 md:flex-row md:items-start">
-          <div className="max-w-2xl space-y-3">
-            <p className="text-xs font-medium uppercase tracking-widest text-sky-400">
-              Project Foundation
-            </p>
-            <h1 className="text-3xl font-semibold tracking-tight text-slate-50">
-              Production incident investigation workspace
-            </h1>
-            <p className="text-sm leading-relaxed text-slate-400">
-              DeLogs is initialized with a React + TypeScript frontend and a FastAPI +
-              SQLAlchemy backend. Log ingestion, incident storage, and AI investigation
-              workflows have not been implemented yet.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void checkHealth()}
-            disabled={connection === 'checking'}
-            className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <RefreshCw
-              className={`h-4 w-4 ${connection === 'checking' ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            Refresh status
-          </button>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="text-xl font-semibold leading-7 tracking-[-0.02em] text-text-primary">
+            Overview
+          </h1>
+          <p className="text-[13px] text-text-secondary">
+            From incident to insight. Workspace shell connected to the live DeLogs backend health
+            endpoint.
+          </p>
         </div>
-      </section>
 
-      <section className="space-y-4">
-        <h2 className="text-sm font-semibold text-slate-200">Environment status</h2>
-        <div className="grid gap-4 md:grid-cols-3">
-          <StatusCard
-            icon={<Server className="h-4 w-4" />}
-            label="Backend API"
-            value={apiDisplay.value}
-            detail={apiDisplay.detail}
-            tone={apiDisplay.tone}
-          />
-          <StatusCard
-            icon={<Database className="h-4 w-4" />}
-            label="PostgreSQL"
-            value={dbDisplay.value}
-            detail={dbDisplay.detail}
-            tone={dbDisplay.tone}
-          />
-          <StatusCard
-            icon={<Activity className="h-4 w-4" />}
-            label="Incidents"
-            value="No data"
-            detail="Incident ingestion and tracking are not configured in this phase."
-            tone="neutral"
-          />
-        </div>
-      </section>
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={connection === 'checking'}
+          onClick={() => void refresh()}
+          leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+        >
+          Refresh status
+        </Button>
+      </div>
 
-      <section className="space-y-4">
-        <h2 className="text-sm font-semibold text-slate-200">Planned modules</h2>
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/20 p-5">
-            <div className="mb-2 flex items-center gap-2 text-slate-300">
-              <FileSearch className="h-4 w-4 text-slate-500" aria-hidden="true" />
-              <span className="text-sm font-medium">Log ingestion & connectors</span>
+      {connection === 'error' && (
+        <ErrorCallout
+          title="Unable to reach backend API"
+          detail={errorMessage ?? `Could not reach ${API_BASE_URL}/health.`}
+          onRetry={() => void refresh()}
+        />
+      )}
+
+      <div className="grid gap-3 md:grid-cols-3">
+        <Panel>
+          <PanelBody className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.04em] text-text-muted">
+                <Server className="h-3.5 w-3.5" aria-hidden="true" />
+                Backend API
+              </span>
+              <Badge variant={apiBadge.variant} dot>
+                {apiBadge.label}
+              </Badge>
             </div>
-            <p className="text-sm text-slate-500">
-              Not yet implemented. Will be added after the foundation is verified.
-            </p>
-          </div>
+            <p className="text-xs text-text-secondary">{apiBadge.detail}</p>
+          </PanelBody>
+        </Panel>
 
-          <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/20 p-5">
-            <div className="mb-2 flex items-center gap-2 text-slate-300">
-              <Sparkles className="h-4 w-4 text-slate-500" aria-hidden="true" />
-              <span className="text-sm font-medium">AI root-cause analysis</span>
+        <Panel>
+          <PanelBody className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.04em] text-text-muted">
+                <Database className="h-3.5 w-3.5" aria-hidden="true" />
+                PostgreSQL
+              </span>
+              <Badge variant={dbBadge.variant} dot>
+                {dbBadge.label}
+              </Badge>
             </div>
-            <p className="text-sm text-slate-500">
-              Not yet implemented. No AI providers or credentials are configured.
+            <p className="text-xs text-text-secondary">{dbBadge.detail}</p>
+          </PanelBody>
+        </Panel>
+
+        <Panel>
+          <PanelBody className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-text-muted">
+                Active Project
+              </span>
+              <Badge variant={projectId ? 'accent' : 'neutral'} dot>
+                {projectId ? 'Set' : 'Unconfigured'}
+              </Badge>
+            </div>
+            <p className="truncate font-mono text-xs text-text-secondary">
+              {projectId ?? 'No project UUID selected'}
             </p>
-          </div>
-        </div>
-      </section>
+          </PanelBody>
+        </Panel>
+      </div>
+
+      <Panel>
+        <PanelHeader
+          title="Next in Milestone 11"
+          description="Incident queues, log streams, workflow execution, and repository views will wire into the existing FastAPI endpoints."
+          actions={
+            <Link to="/settings">
+              <Button
+                size="sm"
+                variant="primary"
+                leftIcon={<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />}
+              >
+                Configure project
+              </Button>
+            </Link>
+          }
+        />
+        <PanelBody className="text-xs leading-5 text-text-secondary">
+          Log ingestion, incident grouping, AI investigation, GitHub source context, regression test
+          generation, isolated Docker execution, and deterministic fix verification APIs are live on
+          the backend. Use <strong className="font-medium text-text-primary">Settings</strong> to
+          configure your active project UUID ahead of the incident queue step.
+        </PanelBody>
+      </Panel>
     </div>
   );
 }

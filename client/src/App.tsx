@@ -1,11 +1,20 @@
-import { AppLayout } from './layouts/AppLayout';
-import { DashboardPage } from './pages/DashboardPage';
+import { BrowserRouter } from 'react-router-dom';
+import { HealthProvider } from './app/healthContext';
+import { ProjectProvider } from './app/projectContext';
+import { AppRoutes } from './app/router';
+import { AppShell } from './layouts/AppShell';
 
 export function App() {
   return (
-    <AppLayout>
-      <DashboardPage />
-    </AppLayout>
+    <BrowserRouter>
+      <ProjectProvider>
+        <HealthProvider>
+          <AppShell>
+            <AppRoutes />
+          </AppShell>
+        </HealthProvider>
+      </ProjectProvider>
+    </BrowserRouter>
   );
 }
 

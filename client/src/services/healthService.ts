@@ -1,18 +1,8 @@
 import type { HealthResponse } from '../types/health';
+import { API_BASE_URL, apiClient } from './apiClient';
 
-const rawBaseUrl = import.meta.env.VITE_API_BASE_URL as string | undefined;
-export const API_BASE_URL = (rawBaseUrl || 'http://localhost:8000').replace(/\/+$/, '');
+export { API_BASE_URL };
 
 export async function fetchHealthStatus(signal?: AbortSignal): Promise<HealthResponse> {
-  const response = await fetch(`${API_BASE_URL}/health`, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    signal,
-  });
-
-  if (!response.ok) {
-    throw new Error(`Health check failed with status ${response.status}`);
-  }
-
-  return (await response.json()) as HealthResponse;
+  return apiClient.get<HealthResponse>('/health', { signal });
 }

@@ -6,20 +6,20 @@ interface BrandMarkProps {
 
 export function BrandMark({ compact = false }: BrandMarkProps) {
   return (
-    <div className="flex items-center gap-3">
-      <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-400">
-        <TerminalSquare className="h-5 w-5" aria-hidden="true" />
+    <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-accent/30 bg-accent-wash text-accent">
+        <TerminalSquare className="h-4 w-4" aria-hidden="true" />
       </div>
-      <div className="flex flex-col">
-        <span className="text-base font-semibold tracking-tight text-slate-50">
-          DeLogs
-        </span>
-        {!compact && (
-          <span className="text-xs text-slate-400">
-            AI Production Incident Investigator
+      {!compact && (
+        <div className="flex min-w-0 flex-col">
+          <span className="truncate text-sm font-semibold leading-4 tracking-[-0.02em] text-text-primary">
+            DeLogs
           </span>
-        )}
-      </div>
+          <span className="truncate text-[10px] leading-3 text-text-muted">
+            From incident to insight.
+          </span>
+        </div>
+      )}
     </div>
   );
 }
