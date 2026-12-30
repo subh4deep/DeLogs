@@ -91,7 +91,9 @@ export function AppShell({ children }: AppShellProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileOpen]);
 
-  const currentLabel = ROUTE_TITLES[location.pathname] ?? 'Not Found';
+  const currentLabel =
+    ROUTE_TITLES[location.pathname] ??
+    (location.pathname.startsWith('/incidents/') ? 'Incident Detail' : 'Not Found');
 
   const healthMeta =
     connection === 'checking'
